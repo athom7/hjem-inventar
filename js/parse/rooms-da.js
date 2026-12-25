@@ -93,7 +93,8 @@ function resolve(found, tokens, at, phrase) {
   return { room: found.rooms[0], rest: phrase.slice(last.end).replace(/^[\s,.;:!?–-]+/, '') };
 }
 
-// → { room, rest } | { ambiguous: [rooms] } | { unknown: "garagen" } | null (not a room switch: it is items)
+// → { room, rest } | { ambiguous: [rooms] } | { unknown: "garagen" } | { incomplete: true } ("nu er jeg i …": the room
+//   comes in the next phrase) | null (not a room switch: it is items)
 export function matchRoomCommand(phrase, rooms) {
   const tokens = tokenize(phrase);
   if (!tokens.length || !rooms.length) return null;
@@ -109,9 +110,10 @@ export function matchRoomCommand(phrase, rooms) {
     const trigger = triggers.find((t) => startsWith(tokens, at, t));
     if (!trigger) continue;
     const start = at + trigger.length;
+    if (start === tokens.length) return { incomplete: true };
     const found = roomsAt(index, tokens, start, false);
     if (found.rooms.length) return resolve(found, tokens, start, phrase);
-    if (strong && start < tokens.length) return { unknown: tokens.slice(start, start + 3).map((t) => t.w).join(' ') };
+    if (strong) return { unknown: tokens.slice(start, start + 3).map((t) => t.w).join(' ') };
   }
   return null;
 }

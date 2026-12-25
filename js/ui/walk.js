@@ -5,16 +5,17 @@
 import { h, fmt, plural } from './dom.js';
 import { speechSupported, listen } from './speech.js';
 import { editItem } from './itemdialog.js';
-import { emptyState, decisionBadge } from './widgets.js';
-import { addItems, removeItem, findRoom, findItem, itemsIn } from '../model/inventory.js';
-import { orderedRooms } from '../model/stats.js';
-import { parseDa } from '../parse/parse-da.js';
+import { emptyState, decisionBadge, showSelected } from './widgets.js';
+import { addItems, removeItem, setDecision, findRoom, findItem, itemsIn } from '../model/inventory.js';
+import { DECISION_BY_ID } from '../model/decisions.js';
+import { orderedRooms, roomStats } from '../model/stats.js';
+import { parseDa, leadingDecision } from '../parse/parse-da.js';
 import { matchRoomCommand } from '../parse/rooms-da.js';
 
 const MAX_SHOWN = 8;
 
-// What was added during this walk, oldest first. Kept while the app is open, so the list survives a redraw.
-const added = []; // { roomId, ids: [itemId] }
+// What was done during this walk, oldest first. Kept while the app is open, so the list survives a redraw.
+const added = []; // { roomId, ids: [itemId] } – or { decided: itemId, previous } for "den skal smides ud"
 
 export function renderWalk(view, ctx) {
   ctx.setTitle('Gå-tur', '#/');
@@ -30,17 +31,21 @@ export function renderWalk(view, ctx) {
   let roomId = ctx.doc.rooms.some((r) => r.id === ctx.prefs.walkRoomId) ? ctx.prefs.walkRoomId : orderedRooms(ctx.doc)[0].id;
   let stop = null;
   let wake = null;
+  let left = false; // the last words can arrive just after the user has gone to another view
 
   const banner = h('section', { class: 'walk-banner', 'aria-live': 'polite' });
   const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Rum' });
   const interim = h('p', { class: 'interim', 'aria-live': 'polite' });
   const feed = h('section', { class: 'feed' });
+  const help = h('p', { class: 'help' },
+    'Sig rummets navn for at skifte: »nu er jeg i stuen«. Sig tingene med små pauser eller komma. ',
+    'Sig »skal med«, »skal smides ud«, »doneres« eller »sælges« efter en ting for at beslutte med det samme.');
 
   // ---------- drawing ----------
 
   const paint = () => {
     const room = findRoom(ctx.doc, roomId);
-    const things = itemsIn(ctx.doc, roomId).reduce((sum, i) => sum + i.qty, 0);
+    const { things } = roomStats(ctx.doc, roomId);
     banner.replaceChildren(
       h('small', { text: 'Du er i' }),
       h('strong', { text: room.name }),
@@ -52,13 +57,15 @@ export function renderWalk(view, ctx) {
         type: 'button', class: ['chip', r.id === roomId && 'selected'], 'aria-pressed': String(r.id === roomId), onclick: () => setRoom(r.id),
       }, r.name, posts ? h('span', { class: 'chip-count', text: String(posts) }) : null);
     }));
-    chips.querySelector('.selected')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+    showSelected(chips);
 
     const shown = added
+      .filter((e) => e.ids)
       .map((e) => ({ ...e, items: e.ids.map((id) => findItem(ctx.doc, id)).filter(Boolean) }))
       .filter((e) => e.items.length)
       .slice(-MAX_SHOWN)
       .reverse();
+    help.hidden = shown.length > 0; // read once; after that the list matters more
     feed.replaceChildren(...[
       h('h2', { class: 'section-title', text: shown.length ? 'Lige tilføjet' : 'Intet tilføjet endnu' }),
       shown.length ? h('div', { class: 'actions secondary' }, h('button', { type: 'button', class: 'btn btn-small', text: 'Fortryd sidste', onclick: undoLast })) : null,
@@ -86,6 +93,7 @@ export function renderWalk(view, ctx) {
   const handlePhrase = (phrase) => {
     const command = matchRoomCommand(phrase, ctx.doc.rooms);
     let text = phrase;
+    if (command?.incomplete) return;
     if (command?.ambiguous) {
       ctx.toast(`Hvilket rum: ${command.ambiguous.map((r) => r.name).join(' eller ')}? Sig det mere præcist, eller tryk på rummet.`);
       return;
@@ -98,18 +106,35 @@ export function renderWalk(view, ctx) {
       setRoom(command.room.id);
       text = command.rest;
     }
+    const decision = leadingDecision(text);
+    if (decision) decideLast(decision);
     const rows = parseDa(text);
     if (!rows.length) return;
-    const created = ctx.commit((doc) => addItems(doc, roomId, rows), { render: false });
+    const created = ctx.commit((doc) => addItems(doc, roomId, rows), { render: left });
     added.push({ roomId, ids: created.map((i) => i.id) });
-    paint();
+    if (!left) paint();
+  };
+
+  // "… en gammel brødrister" (pause) "den skal smides ud": the decision is for the thing said last.
+  const decideLast = (decision) => {
+    const ids = added.filter((e) => e.ids).flatMap((e) => e.ids);
+    const item = ids.reverse().map((id) => findItem(ctx.doc, id)).find(Boolean);
+    if (!item) {
+      ctx.toast('Sig først, hvad det er, og derefter hvad der skal ske med det.');
+      return;
+    }
+    added.push({ decided: item.id, previous: item.decision });
+    ctx.commit((doc) => setDecision(doc, item.id, decision), { render: left });
+    ctx.toast(`${item.name}: ${DECISION_BY_ID[decision].labelDa}`);
+    if (!left) paint();
   };
 
   const undoLast = () => {
     while (added.length) {
-      const ids = added.pop().ids.filter((id) => findItem(ctx.doc, id));
-      if (!ids.length) continue; // that phrase was already deleted by hand
-      ctx.commit((doc) => ids.forEach((id) => removeItem(doc, id)), { render: false });
+      const last = added.pop();
+      const ids = (last.ids ?? [last.decided]).filter((id) => findItem(ctx.doc, id));
+      if (!ids.length) continue; // that item was already deleted by hand
+      ctx.commit((doc) => ids.forEach((id) => (last.ids ? removeItem(doc, id) : setDecision(doc, id, last.previous))), { render: false });
       break;
     }
     paint();
@@ -185,9 +210,7 @@ export function renderWalk(view, ctx) {
     chips,
     h('div', { class: 'actions' }, mic),
     interim,
-    h('p', { class: 'help' },
-      'Sig rummets navn for at skifte: »nu er jeg i stuen«. Sig tingene med små pauser eller komma. ',
-      'Sig »skal med«, »skal smides ud«, »doneres« eller »sælges« efter en ting for at beslutte med det samme.'),
+    help,
     feed,
     h('details', { class: 'walk-type', open: !mic },
       h('summary', { text: 'Skriv eller diktér med tastaturet' }),
@@ -197,6 +220,7 @@ export function renderWalk(view, ctx) {
   paint();
 
   return () => {
+    left = true;
     stop?.();
     releaseScreen();
     document.removeEventListener('visibilitychange', onVisible);
