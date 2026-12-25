@@ -66,3 +66,9 @@ test('nothing to match', () => {
   assert.equal(matchRoomCommand('  ,, ', rooms), null);
   assert.equal(matchRoomCommand('køkkenet', []), null);
 });
+
+test('a pause before the room name: the first half is not an item, the second half switches', () => {
+  assert.deepEqual(matchRoomCommand('nu er jeg i', rooms), { incomplete: true });
+  assert.deepEqual(matchRoomCommand('og så går vi ind i', rooms), { incomplete: true });
+  assert.equal(named(matchRoomCommand('køkkenet', rooms)), 'Køkken');
+});

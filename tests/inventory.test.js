@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createDoc, addFloor, addRoom, addRooms, adoptLooseRooms, addArea, removeArea, addItems, updateItem, removeRoom, removeFloor,
+  createDoc, addFloor, addRoom, addRooms, adoptLooseRooms, addArea, removeArea, addItems, updateItem, removeItem, restoreItem, removeRoom, removeFloor,
   setRoomFloor, validateDoc, mergeDocs, itemsIn,
 } from '../js/model/inventory.js';
 
@@ -136,4 +136,19 @@ test('rooms made before a floor plan move onto the first floor', () => {
   assert.ok(doc.rooms.every((r) => r.floorId === floor.id));
   assert.equal(kept.floorId, floor.id);
   assert.throws(() => adoptLooseRooms(doc, 'nope'), /findes ikke/);
+});
+
+test('a deleted item can be put back in its place, unless its room is gone', () => {
+  const { doc, room } = sample();
+  const [a, b, c] = addItems(doc, room.id, [{ name: 'Ovn' }, { name: 'Stol', decision: 'sell' }, { name: 'Bord' }]);
+  const removed = removeItem(doc, b.id);
+  assert.deepEqual(itemsIn(doc, room.id).map((i) => i.id), [a.id, c.id]);
+  assert.equal(restoreItem(doc, removed), true);
+  assert.deepEqual(itemsIn(doc, room.id).map((i) => i.id), [a.id, b.id, c.id]);
+  assert.equal(restoreItem(doc, removed), false, 'not twice');
+  assert.equal(removeItem(doc, 'unknown'), null);
+  const again = removeItem(doc, a.id);
+  removeRoom(doc, room.id);
+  assert.equal(restoreItem(doc, again), false);
+  assert.equal(doc.items.length, 0);
 });

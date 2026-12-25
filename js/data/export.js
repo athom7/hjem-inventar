@@ -59,4 +59,9 @@ export function listAsText(groups, decision) {
   return lines.join('\n');
 }
 
-export const fileStamp = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
+// The local date, so a backup just after midnight is not named after yesterday.
+export function fileStamp(now = Date.now()) {
+  const d = new Date(now);
+  const two = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}

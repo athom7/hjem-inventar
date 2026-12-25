@@ -6,6 +6,8 @@ import { h } from './dom.js';
 // Generic dialog.
 // - `body(close)` returns the nodes to show; it may call close(value) itself (e.g. a list of choices).
 // - `buttons` are { label, value, kind } with kind 'primary' | 'danger' | undefined. value null = cancel.
+// - `initialFocus(form)` returns the element to focus, or null to focus the title (no keyboard on a phone).
+//   Left out: the first text field, if there is one.
 // - `collect(value)` turns the clicked button's value into the result, or returns undefined to keep the
 //   dialog open (e.g. a required field is empty).
 export function openDialog({ title, body = () => [], buttons = [], collect = (v) => v, initialFocus = null }) {
@@ -38,7 +40,8 @@ export function openDialog({ title, body = () => [], buttons = [], collect = (v)
         if (primary) press(primary.value);
       },
     },
-    h('h2', { class: 'dialog-title', text: title }),
+    // Without its own focus target, the browser would focus the first field and open the keyboard on top of the choices.
+    h('h2', { id: 'dialog-title', class: 'dialog-title', tabindex: '-1', autofocus: initialFocus !== null, text: title }),
     body(close),
     buttons.length ? h('div', { class: 'dialog-buttons' }, buttons.map((b) =>
       h('button', { type: 'button', class: ['btn', b.kind && `btn-${b.kind}`], text: b.label, onclick: () => press(b.value) }))) : null);
@@ -47,8 +50,11 @@ export function openDialog({ title, body = () => [], buttons = [], collect = (v)
     dlg.onclick = (e) => {
       if (e.target === dlg) close(null); // tap on the backdrop
     };
+    dlg.setAttribute('aria-labelledby', 'dialog-title');
     dlg.showModal();
-    const focus = typeof initialFocus === 'function' ? initialFocus(form) : form.querySelector('input[type=text], textarea');
+    const focus = typeof initialFocus === 'function'
+      ? initialFocus(form) ?? form.querySelector('.dialog-title')
+      : form.querySelector('input[type=text], textarea');
     focus?.focus();
   });
 }

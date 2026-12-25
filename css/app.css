@@ -68,6 +68,7 @@
 [hidden] { display: none !important; }
 
 html { -webkit-text-size-adjust: 100%; }
+html:has(dialog[open]) { overflow: hidden; } /* the page must not scroll behind a dialog */
 
 body {
   margin: 0;
@@ -117,7 +118,8 @@ h2 { font-size: 20px; margin: 12px 0 8px; }
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: calc(8px + env(safe-area-inset-top)) 16px 8px;
+  min-height: calc(53px + env(safe-area-inset-top)); /* the same with and without the back button */
+  padding: calc(4px + env(safe-area-inset-top)) 16px 4px;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
@@ -131,9 +133,9 @@ h2 { font-size: 20px; margin: 12px 0 8px; }
 }
 
 .icon-btn {
-  width: 40px;
-  height: 40px;
-  margin-left: -10px;
+  width: 44px;
+  height: 44px;
+  margin-left: -12px;
   border: none;
   background: transparent;
   color: inherit;
@@ -212,10 +214,31 @@ h2 { font-size: 20px; margin: 12px 0 8px; }
   opacity: 0;
   transform: translateY(8px);
   transition: opacity 0.2s, transform 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
 
 .toast.show { opacity: 1; transform: none; }
+.toast.show.has-action { pointer-events: auto; }
+
+.toast-btn {
+  flex: none;
+  min-height: 44px;
+  margin: -8px -10px -8px 0;
+  padding: 0 10px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
 
 /* ---------- buttons, chips, fields ---------- */
 
@@ -241,7 +264,11 @@ h2 { font-size: 20px; margin: 12px 0 8px; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .btn-danger { color: var(--danger); border-color: var(--danger); }
 .btn-quiet { background: transparent; border-color: transparent; color: var(--accent); }
-.btn-small { min-height: 36px; padding: 6px 12px; font-size: 14px; }
+.btn-small { min-width: 44px; min-height: 36px; padding: 6px 12px; font-size: 14px; }
+
+/* Small buttons and chips look 36 px high but can be hit within 44 px. */
+.btn-small, .chip, .tab { position: relative; }
+.btn-small::after, .chip::after, .tab::after { content: ""; position: absolute; inset: -5px 0; }
 .btn-big { min-height: 56px; font-size: 17px; }
 .btn-block { width: 100%; }
 .btn.selected { background: var(--text); border-color: var(--text); color: var(--bg); }
@@ -284,7 +311,6 @@ h2 { font-size: 20px; margin: 12px 0 8px; }
 .chip.filter-trash.selected { background: var(--dec-trash); border-color: var(--dec-trash); color: var(--on-dec); }
 .chip.filter-donate.selected { background: var(--dec-donate); border-color: var(--dec-donate); color: var(--on-dec); }
 .chip.filter-sell.selected { background: var(--dec-sell); border-color: var(--dec-sell); color: var(--on-dec); }
-.chip.filter-undecided.selected { background: var(--dec-undecided); border-color: var(--dec-undecided); color: var(--text); }
 
 .field { display: grid; gap: 4px; margin: 0; }
 .field > span { font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -575,6 +601,7 @@ span.qty { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular
 .list-head h2 { margin-bottom: 0; }
 .list-head p { margin-top: 2px; }
 .list-group h3 { font-size: 16px; margin: 18px 0 6px; }
+.list-group h3 a, .plain-list a { padding: 12px 0; } /* easier to hit; inline padding does not move the lines */
 
 /* ---------- room, capture, triage ---------- */
 
@@ -621,7 +648,23 @@ span.qty { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular
 .progress { height: 6px; border-radius: 3px; overflow: hidden; background: var(--line); }
 .progress span { display: block; height: 100%; background: var(--accent); }
 
+/* Fills the screen between the bars, so the buttons stay in the same place, within reach of the thumb.
+   161px = top bar 53 + main padding 32 + space for the tab bar 76. */
+.triage {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 161px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+.triage .actions { margin-bottom: 0; }
+.triage .actions .btn { flex: 1; }
+
 .triage-card {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  max-height: 340px;
   margin: 14px 0;
   padding: 28px 16px;
   text-align: center;
@@ -647,10 +690,12 @@ span.qty { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular
 .decision-btn.selected.dec-trash { background: var(--dec-trash); color: var(--on-dec); }
 .decision-btn.selected.dec-donate { background: var(--dec-donate); color: var(--on-dec); }
 .decision-btn.selected.dec-sell { background: var(--dec-sell); color: var(--on-dec); }
-.decision-btn.selected.dec-undecided { background: var(--dec-undecided); color: var(--text); }
+.decision-btn.selected.dec-undecided { background: var(--text); color: var(--bg); }
 
-.decision-picker { display: flex; flex-wrap: wrap; gap: 6px; }
-.decision-picker .btn { flex: 1 1 auto; border-width: 2px; }
+/* The same places as in "Beslut": two by two, and "Afgør senere" below. */
+.decision-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.decision-picker .btn { border-width: 2px; }
+.decision-picker .dec-undecided { grid-column: 1 / -1; }
 
 /* ---------- quick start ---------- */
 
@@ -668,7 +713,7 @@ span.qty { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular
 .stepper-controls .btn { width: 48px; padding: 0; font-size: 22px; }
 .stepper-value { min-width: 32px; text-align: center; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-.chips.wrap { flex-wrap: wrap; overflow: visible; }
+.chips.wrap { flex-wrap: wrap; gap: 8px; overflow: visible; }
 .quick-floor { margin-top: 12px; }
 
 .room-preview {
@@ -688,8 +733,8 @@ span.qty { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular
   font-size: 14px;
 }
 
-.room-preview li.exists { border-style: dashed; color: var(--muted); text-decoration: line-through; }
-.room-preview li.exists small { text-decoration: none; display: inline-block; }
+.room-preview li.exists { border-style: dashed; color: var(--muted); }
+.room-preview li.exists small { margin-left: 4px; }
 
 /* ---------- walk-through ---------- */
 
@@ -722,7 +767,7 @@ span.qty { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular
 .feed .item-list { margin-top: 0; }
 
 .walk-type { margin: 16px 0; }
-.walk-type summary { padding: 10px 0; color: var(--accent); font-weight: 600; cursor: pointer; }
+.walk-type summary { padding: 11px 0; color: var(--accent); font-weight: 600; cursor: pointer; }
 .walk-type .btn { margin-top: 8px; }
 .walk-field { min-height: 72px; }
 
@@ -784,9 +829,11 @@ dialog {
 dialog::backdrop { background: var(--backdrop); }
 
 .dialog-form { display: grid; gap: 14px; padding: 18px; }
-.dialog-title { margin: 0; font-size: 19px; }
+.dialog-title { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
+.dialog-title:focus { outline: none; }
 .dialog-form p { margin: 0; }
 .dialog-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.dialog-buttons .btn-danger:not(:last-child) { margin-right: auto; } /* "Slet" stands apart from "Gem" */
 
 .choice-list { display: grid; gap: 8px; }
 .choice { flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; }

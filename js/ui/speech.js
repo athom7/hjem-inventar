@@ -32,6 +32,7 @@ export function listen({ onPhrase, onInterim = () => {}, onEnd, onError, keepAli
   let finished = false;
   let rec = null;
   let restarts = [];
+  let pending = ''; // heard, but not final yet
 
   const finish = () => {
     if (finished) return;
@@ -41,6 +42,7 @@ export function listen({ onPhrase, onInterim = () => {}, onEnd, onError, keepAli
 
   const begin = () => {
     rec = new Recognition();
+    const taken = new Set(); // some browsers report the same final result again: use each one once
     rec.lang = 'da-DK';
     rec.continuous = true;
     rec.interimResults = true;
@@ -48,10 +50,14 @@ export function listen({ onPhrase, onInterim = () => {}, onEnd, onError, keepAli
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
-        if (r.isFinal) onPhrase(r[0].transcript.trim());
-        else interim += r[0].transcript;
+        if (!r.isFinal) interim += r[0].transcript;
+        else if (!taken.has(i)) {
+          taken.add(i);
+          onPhrase(r[0].transcript.trim());
+        }
       }
-      onInterim(interim.trim());
+      pending = interim.trim();
+      onInterim(pending);
     };
     rec.onerror = (e) => {
       if (e.error === 'aborted') return;
@@ -61,6 +67,9 @@ export function listen({ onPhrase, onInterim = () => {}, onEnd, onError, keepAli
     };
     rec.onend = () => {
       onInterim('');
+      // The session can end before the last words are final. Losing them is worse than a word to correct.
+      if (pending) onPhrase(pending);
+      pending = '';
       if (!keepAlive || stopped || fatal) return finish();
       const now = Date.now();
       restarts = [...restarts.filter((t) => now - t < STORM_WINDOW_MS), now];

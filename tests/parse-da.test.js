@@ -1,7 +1,7 @@
 // The Danish dictation parser. Each rule in CLAUDE.md has an example here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseDa } from '../js/parse/parse-da.js';
+import { parseDa, decisionOnly, leadingDecision } from '../js/parse/parse-da.js';
 
 const names = (text) => parseDa(text).map((i) => `${i.name}×${i.qty}${i.decision ? `:${i.decision}` : ''}`);
 
@@ -48,4 +48,46 @@ test('empty input and leftover fragments give nothing', () => {
 test('Danish letters and capitalisation are kept', () => {
   assert.deepEqual(names('ældre fjernsyn, øreklapstol'), ['Ældre fjernsyn×1', 'Øreklapstol×1']);
   assert.deepEqual(names('IKEA-reol'), ['IKEA-reol×1']);
+});
+
+test('number words above twelve, "stykker" and "cirka"', () => {
+  assert.deepEqual(names('femten tallerkener, tyve bøger, femogtredive glas, hundrede søm'), ['Tallerkener×15', 'Bøger×20', 'Glas×35', 'Søm×100']);
+  assert.deepEqual(names('tre stykker lamper, cirka ti kasser, ca. 12 bøjler'), ['Lamper×3', 'Kasser×10', 'Bøjler×12']);
+});
+
+test('hesitation and more lead-ins are left out', () => {
+  assert.deepEqual(names('øh en lampe, øhm to stole'), ['Lampe×1', 'Stole×2']);
+  assert.deepEqual(names('så har vi en reol, her har vi et skab'), ['Reol×1', 'Skab×1']);
+});
+
+test('a decision about the thing just mentioned goes to that thing', () => {
+  assert.deepEqual(names('en gammel brødrister. Den skal smides ud. En sofa, den skal med'), ['Gammel brødrister×1:trash', 'Sofa×1:keep']);
+  assert.deepEqual(names('en gammel brødrister den skal smides ud'), ['Gammel brødrister×1:trash']);
+  assert.deepEqual(names('en reol\nskal sælges'), ['Reol×1:sell']);
+  assert.deepEqual(names('den skal smides ud'), [], 'never an item called "Den"');
+});
+
+test('a phrase that only decides is recognised, a phrase that names a thing is not', () => {
+  assert.equal(decisionOnly('den skal smides ud'), 'trash');
+  assert.equal(decisionOnly('de kan sælges'), 'sell');
+  assert.equal(decisionOnly('sofaen skal med'), null);
+  assert.equal(decisionOnly('den blå lampe skal med'), null);
+  assert.equal(decisionOnly('den skal ikke smides ud'), null);
+  assert.equal(leadingDecision('Den skal doneres. En lampe'), 'donate');
+  assert.equal(leadingDecision('En lampe. Den skal doneres'), null);
+  assert.equal(leadingDecision(''), null);
+});
+
+test('more ways to decide', () => {
+  assert.deepEqual(names('printeren kan smides ud, tæppet ryger ud, cyklen foræres væk, sofaen er til salg, reolen beholder vi'), [
+    'Printeren×1:trash', 'Tæppet×1:trash', 'Cyklen×1:donate', 'Sofaen×1:sell', 'Reolen×1:keep',
+  ]);
+});
+
+test('"skal ikke smides ud" is not a decision to throw away', () => {
+  assert.deepEqual(names('printeren skal ikke smides ud, sofaen skal ikke med'), ['Printeren×1', 'Sofaen×1']);
+});
+
+test('a decision starts at a word, so names ending in "der" or "den" stay whole', () => {
+  assert.deepEqual(names('kalender skal smides ud, gården skal sælges'), ['Kalender×1:trash', 'Gården×1:sell']);
 });

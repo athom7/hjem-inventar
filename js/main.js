@@ -5,6 +5,8 @@ import { createDoc, validateDoc } from './model/inventory.js';
 import { backupDue } from './model/stats.js';
 import * as db from './data/db.js';
 import { h } from './ui/dom.js';
+import { emptyState, showSelected } from './ui/widgets.js';
+import { confirmDialog } from './ui/dialog.js';
 import { renderHome } from './ui/planview.js';
 import { renderPlanEdit } from './ui/planedit.js';
 import { renderRoom } from './ui/room.js';
@@ -29,8 +31,13 @@ const toastEl = document.getElementById('toast');
 let cleanup = null;
 let renderedHash = null;
 let saving = Promise.resolve();
+let saveQueued = false;
+let saveFailed = false;
 let persistAsked = false;
 let backupBannerHidden = false;
+let updateReady = false;
+const scrollOf = new Map(); // hash → scroll position when the view was left, used by the back button
+let goingBack = false;
 
 // Per-device conveniences (selected floor, filter). Not inventory data, so localStorage is fine.
 function loadPrefs() {
@@ -68,7 +75,7 @@ const ctx = {
     titleEl.textContent = text;
     document.title = text === 'Hjem-inventar' ? text : `${text} · Hjem-inventar`;
     backBtn.hidden = !backHash;
-    backBtn.onclick = backHash ? () => { location.hash = backHash; } : null;
+    backBtn.onclick = backHash ? () => { goingBack = true; location.hash = backHash; } : null;
   },
   setPref(key, value, rerender = false) {
     ctx.prefs[key] = value;
@@ -77,23 +84,40 @@ const ctx = {
     } catch { /* private mode: the choice just isn't remembered */ }
     if (rerender) render();
   },
-  toast(message) {
-    toastEl.textContent = message;
+  // `action` = { label, onClick } adds a button, e.g. to undo.
+  toast(message, action = null) {
+    const hide = () => toastEl.classList.remove('show', 'has-action');
+    toastEl.replaceChildren(h('span', { text: message }), action
+      ? h('button', { type: 'button', class: 'toast-btn', text: action.label, onclick: () => { hide(); action.onClick(); } })
+      : '');
     toastEl.classList.add('show');
+    toastEl.classList.toggle('has-action', !!action);
     clearTimeout(toastEl.timer);
-    toastEl.timer = setTimeout(() => toastEl.classList.remove('show'), 4000);
+    toastEl.timer = setTimeout(hide, action ? 7000 : 4000);
   },
 };
 
+// Changes made while a save is waiting its turn are included in it, so a burst of changes is written once.
 function save() {
-  const doc = ctx.doc;
-  saving = saving
-    .then(() => db.saveDoc(doc))
-    .catch(() => ctx.toast('Kunne ikke gemme. Er telefonens lager fuldt?'));
+  if (!saveQueued) {
+    saveQueued = true;
+    saving = saving
+      .then(() => {
+        saveQueued = false;
+        return db.saveDoc(ctx.doc);
+      })
+      .then(() => setSaveFailed(false), () => setSaveFailed(true));
+  }
   if (!persistAsked) {
     persistAsked = true;
     db.requestPersist();
   }
+}
+
+function setSaveFailed(failed) {
+  if (saveFailed === failed) return;
+  saveFailed = failed;
+  renderBanners(route()[0]);
 }
 
 function route() {
@@ -113,7 +137,9 @@ function route() {
 function render() {
   const [name, params] = route();
   const sameView = renderedHash === location.hash;
-  const pageScroll = sameView ? window.scrollY : 0;
+  if (!sameView) scrollOf.set(renderedHash || '#/', lastScroll);
+  const pageScroll = sameView ? window.scrollY : (goingBack && scrollOf.get(location.hash)) || 0;
+  goingBack = false;
   const planScroll = sameView ? view.querySelector('.plan-wrap') : null;
   const planPos = planScroll ? [planScroll.scrollLeft, planScroll.scrollTop] : null;
 
@@ -133,14 +159,32 @@ function render() {
     if (current) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
+  view.querySelectorAll('.chips, .tabs').forEach(showSelected);
   window.scrollTo(0, pageScroll);
+  lastScroll = window.scrollY;
   const wrap = view.querySelector('.plan-wrap');
   if (wrap && planPos) [wrap.scrollLeft, wrap.scrollTop] = planPos;
 }
 
 function renderBanners(name) {
   bannersEl.replaceChildren();
-  if (name !== 'home' || !ctx.doc.items.length) return;
+  if (saveFailed) {
+    bannersEl.append(banner(
+      'De seneste ændringer er ikke gemt. Er telefonens lager fuldt? Tag en backup nu.',
+      h('button', { type: 'button', class: 'btn btn-small btn-primary', text: 'Prøv igen', onclick: save }),
+      null,
+      true,
+    ));
+  }
+  if (name !== 'home') return;
+  if (updateReady) {
+    bannersEl.append(banner(
+      'Appen er opdateret.',
+      h('button', { type: 'button', class: 'btn btn-small', text: 'Genindlæs', onclick: () => saving.then(() => location.reload()) }),
+      () => { updateReady = false; renderBanners(name); },
+    ));
+  }
+  if (!ctx.doc.items.length) return;
   const due = backupDue(ctx.doc);
   if (due.due && !backupBannerHidden) {
     bannersEl.append(banner(
@@ -162,35 +206,79 @@ function renderBanners(name) {
 
 const banner = (text, action, onClose, warn = false) => h('div', { class: ['banner', warn && 'banner-warn'], role: 'status' },
   h('p', { text }), action,
-  h('button', { type: 'button', class: 'btn btn-small btn-quiet', 'aria-label': 'Luk', text: '✕', onclick: onClose }));
+  onClose ? h('button', { type: 'button', class: 'btn btn-small btn-quiet', 'aria-label': 'Luk', text: '✕', onclick: onClose }) : null);
 
 addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   ctx.installPrompt = e;
-  if (route()[0] === 'settings') render();
+  if (ctx.doc && route()[0] === 'settings') render();
 });
+
+// The scroll position is gone by the time hashchange fires (the browser may already have moved), so keep it up to date.
+let lastScroll = 0;
+addEventListener('scroll', () => { if (renderedHash === location.hash) lastScroll = window.scrollY; }, { passive: true });
 
 async function start() {
   try {
     const stored = await db.loadDoc();
     ctx.doc = stored ? validateDoc(stored) : createDoc();
   } catch (err) {
-    ctx.doc = createDoc();
-    ctx.toast(`De gemte data kunne ikke åbnes: ${err.message}`);
+    renderLoadError(err);
+    return;
   }
-  for (const f of ctx.doc.floors) {
-    if (!f.imageId) continue;
+  await Promise.all(ctx.doc.floors.filter((f) => f.imageId).map(async (f) => {
     try {
       const blob = await db.getImage(f.imageId);
       if (blob) ctx.images.set(f.imageId, URL.createObjectURL(blob));
     } catch { /* shown as "image missing" on the plan */ }
-  }
+  }));
   addEventListener('hashchange', render);
   render();
 }
 
+// The inventory is there but could not be read. Never go on with an empty one: the first change would be saved
+// on top of the real data. The menu is hidden, so the only ways on are to try again or to start over on purpose.
+function renderLoadError(err) {
+  document.querySelector('.tabbar').hidden = true;
+  const startOver = async () => {
+    const ok = await confirmDialog({
+      title: 'Start med et tomt inventar?',
+      message: 'Det, der ligger på telefonen nu, bliver overskrevet. Har du en backup, kan du gendanne den bagefter under Indstillinger.',
+      ok: 'Start forfra',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await db.saveDoc(createDoc());
+      location.reload();
+    } catch {
+      ctx.toast('Det lykkedes ikke. Luk appen helt, og åbn den igen.');
+    }
+  };
+  view.replaceChildren(emptyState(
+    'Dine data kunne ikke åbnes',
+    'Appen har ikke ændret eller slettet noget. Prøv igen. Hjælper det ikke, så luk appen helt og åbn den igen.',
+    h('button', { type: 'button', class: 'btn btn-primary', text: 'Prøv igen', onclick: () => location.reload() }),
+    h('button', { type: 'button', class: 'btn btn-quiet', text: 'Start forfra …', onclick: startOver }),
+  ), h('p', { class: 'about muted', text: `Fejl: ${err?.message || err}` }));
+}
+
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => { /* still works online */ });
+  // A new version has taken over. This page still runs the old one, so offer to reload. Not on the very first visit.
+  const hadVersion = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadVersion) return;
+    updateReady = true;
+    if (ctx.doc) renderBanners(route()[0]);
+  });
+  navigator.serviceWorker.register('./sw.js')
+    .then((reg) => {
+      // An installed app can stay open in the background for weeks: look for a new version when it is shown again.
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') reg.update().catch(() => {});
+      });
+    })
+    .catch(() => { /* still works online */ });
 }
 
 start();

@@ -1,9 +1,9 @@
 // Service worker: makes the app work offline. Every file is cached on install (a test checks that the list
 // is complete); requests are answered from the cache at once and refreshed from the network in the background
 // (stale-while-revalidate), so an update reaches the phone on the next start.
-// Bump CACHE when a file is removed or renamed, so the old cache is cleared.
+// Bump CACHE with every release: the whole new version is then fetched as one set, and an open app offers to reload.
 
-const CACHE = 'hjem-inventar-v3';
+const CACHE = 'hjem-inventar-v4';
 
 const ASSETS = [
   './',

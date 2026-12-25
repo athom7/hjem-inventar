@@ -19,7 +19,8 @@ Gå rundt i boligen med telefonen, sig hvad der står i hvert rum, og beslut hva
 3. **Gå-tur gennem huset.** Tryk på »Gå-tur: indtal hele huset«, og gå rundt. Sig, hvor du er (»nu er jeg i køkkenet«),
    og sig derefter, hvad du ser. Mikrofonen bliver ved, og hver sætning gemmes med det samme i rummet. Skift rum
    ved at sige det næste rums navn eller trykke på det. Du kan indtale flere gange i samme rum.
-   Tryk på en ting for at rette den, eller på »Fortryd sidste«.
+   Tryk på en ting for at rette den, eller på »Fortryd sidste«. Kommer du i tanke om beslutningen lidt efter, så sig
+   bare »den skal smides ud«. Så gælder det den ting, du nævnte sidst.
    > »nu er jeg i køkkenet. en kaffemaskine, seks stole sælges, en gammel brødrister skal smides ud. Nu er jeg i stuen …«
 
    Hellere ét rum ad gangen? Tryk på rummet og derefter på »Indtal ting«. Så får du en liste, du retter og
@@ -40,7 +41,8 @@ om at tælle gafler.
 - **Installér appen på hjemmeskærmen** (iPhone: Del → »Føj til hjemmeskærm«, Android: ⋮ → »Installér app«).
   Så virker den offline, og browseren rydder ikke dataene.
 - **Tag backup** under Indstillinger af og til. Backuppen er én fil med alt, også plantegningerne, og kan gendannes
-  på en ny telefon. Appen minder dig om det efter 14 dage.
+  på en ny telefon. Appen minder dig om det efter 14 dage. På telefonen vælger du selv i delemenuen, hvor filen skal hen.
+- **Kan dataene ikke læses** ved opstart, stopper appen og siger det, i stedet for at begynde forfra med et tomt inventar.
 - **Eksportér til Excel** (CSV) for at få hele inventaret som regneark.
 
 ## Teknik

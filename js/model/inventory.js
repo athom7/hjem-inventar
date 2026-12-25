@@ -196,8 +196,18 @@ export function updateItem(doc, id, patch) {
 
 export const setDecision = (doc, id, decision) => updateItem(doc, id, { decision });
 
+// Returns what restoreItem() needs to put the item back where it was, or null if it was already gone.
 export function removeItem(doc, id) {
-  doc.items = doc.items.filter((i) => i.id !== id);
+  const index = doc.items.findIndex((i) => i.id === id);
+  if (index < 0) return null;
+  return { item: doc.items.splice(index, 1)[0], index };
+}
+
+// Undo of removeItem(). Does nothing if the room has been deleted since, or the item is already back.
+export function restoreItem(doc, removed) {
+  if (!removed || !findRoom(doc, removed.item.roomId) || findItem(doc, removed.item.id)) return false;
+  doc.items.splice(removed.index, 0, removed.item);
+  return true;
 }
 
 export function markExported(doc, now = Date.now()) {

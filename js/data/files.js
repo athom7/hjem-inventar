@@ -13,7 +13,22 @@ export function download(filename, content, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export const readText = (file) => file.text();
+// Hands a file to the user. On a phone the share sheet lets them pick where it goes (Files, AirDrop, mail);
+// elsewhere it is a normal download. Returns false if the user closed the share sheet without choosing.
+export async function saveFile(filename, content, type) {
+  const file = new File([content], filename, { type });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return true;
+    } catch (err) {
+      if (err?.name === 'AbortError') return false;
+      // refused, e.g. because preparing the file took too long after the tap: download it instead
+    }
+  }
+  download(filename, content, type);
+  return true;
+}
 
 export function blobToDataUrl(blob) {
   return new Promise((resolve, reject) => {
@@ -28,19 +43,31 @@ export async function dataUrlToBlob(url) {
   return (await fetch(url)).blob();
 }
 
-// Height / width of an image file, so the plan keeps its proportions before the image has loaded.
-export function imageAspect(blob) {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(blob);
+const MAX_IMAGE_SIDE = 2600; // sharp at 3× zoom on a phone; a camera photo is larger and only makes backups slow
+
+// Checks that the browser can show the image, and scales it down if it is very large.
+// Returns { blob, aspect } with aspect = height / width, or null if it cannot be shown (e.g. HEIC outside Safari).
+export async function prepareImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
     const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(img.naturalWidth && img.naturalHeight ? img.naturalHeight / img.naturalWidth : null);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(null);
-    };
     img.src = url;
-  });
+    await img.decode();
+    const { naturalWidth: w, naturalHeight: hh } = img;
+    if (!w || !hh) return null;
+    const aspect = hh / w;
+    const scale = MAX_IMAGE_SIDE / Math.max(w, hh);
+    if (scale >= 1 || file.type === 'image/svg+xml') return { blob: file, aspect };
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(hh * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const type = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png'; // PNG keeps thin lines and transparency
+    const small = await new Promise((resolve) => { canvas.toBlob(resolve, type, 0.9); });
+    return { blob: small && small.size < file.size ? small : file, aspect };
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
