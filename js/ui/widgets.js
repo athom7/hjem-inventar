@@ -23,6 +23,13 @@ export function decisionBar(stats, { big = false } = {}) {
   }, segs.map((x) => h('span', { class: ['seg', `dec-${x.decision}`], style: { flexGrow: String(x.things) } })));
 }
 
+// Scrolls a row of chips so the selected one is in view. Only the row moves: scrollIntoView() would also pull the
+// page away from what the user is reading.
+export function showSelected(row) {
+  const chip = row.querySelector('.selected');
+  if (chip) row.scrollLeft = chip.offsetLeft - row.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2;
+}
+
 export const decisionBadge = (decision) => h('span', { class: ['badge', `dec-${decision}`], text: labelOf(decision) });
 
 export function legend(stats) {
