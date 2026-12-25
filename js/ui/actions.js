@@ -3,7 +3,7 @@
 import { h } from './dom.js';
 import { ask, choose } from './dialog.js';
 import * as db from '../data/db.js';
-import { download, blobToDataUrl, dataUrlToBlob, imageAspect } from '../data/files.js';
+import { saveFile, blobToDataUrl, dataUrlToBlob, prepareImage } from '../data/files.js';
 import { toCSV, toBackup, fromBackup, fileStamp } from '../data/export.js';
 import { addFloor, adoptLooseRooms, newId, markExported, mergeDocs } from '../model/inventory.js';
 import { addDemo, DEMO_PLAN_URL } from '../model/demo.js';
@@ -26,6 +26,11 @@ export async function addPlanFromFile(ctx, file) {
     ctx.toast('Vælg et billede (PNG eller JPG). Er plantegningen en PDF, så tag et skærmbillede af den først.');
     return;
   }
+  const image = await prepareImage(file);
+  if (!image) {
+    ctx.toast('Billedet kan ikke vises her. Tag et skærmbillede af det, og vælg skærmbilledet i stedet.');
+    return;
+  }
   const name = await ask({
     title: 'Ny plantegning',
     label: 'Hvilken etage er det?',
@@ -34,14 +39,18 @@ export async function addPlanFromFile(ctx, file) {
     ok: 'Læg ind',
   });
   if (!name) return;
-  const aspect = (await imageAspect(file)) ?? 0.75;
   const imageId = newId();
-  await db.putImage(imageId, file);
-  ctx.images.set(imageId, URL.createObjectURL(file));
+  try {
+    await db.putImage(imageId, image.blob);
+  } catch {
+    ctx.toast('Plantegningen kunne ikke gemmes. Er telefonens lager fuldt?');
+    return;
+  }
+  ctx.images.set(imageId, URL.createObjectURL(image.blob));
   // The first plan takes the rooms made without one (quick start), so they can be marked on it straight away.
   const first = !ctx.doc.floors.length;
   const { floor, moved } = ctx.commit((doc) => {
-    const f = addFloor(doc, { name, imageId, aspect });
+    const f = addFloor(doc, { name, imageId, aspect: image.aspect });
     return { floor: f, moved: first ? adoptLooseRooms(doc, f.id) : [] };
   });
   ctx.setPref('floorId', floor.id);
@@ -67,19 +76,27 @@ export async function loadDemo(ctx) {
 }
 
 export function exportCSV(ctx) {
-  download(`inventar-${fileStamp()}.csv`, toCSV(ctx.doc), 'text/csv;charset=utf-8');
+  return saveFile(`inventar-${fileStamp()}.csv`, toCSV(ctx.doc), 'text/csv;charset=utf-8');
 }
 
 export async function exportBackup(ctx) {
   const images = {};
+  let missing = 0;
   for (const f of ctx.doc.floors) {
     if (!f.imageId) continue;
-    const blob = await db.getImage(f.imageId);
+    // A floor plan that cannot be read must not stop the rest of the inventory from being saved.
+    const blob = await db.getImage(f.imageId).catch(() => null);
     if (blob) images[f.imageId] = await blobToDataUrl(blob);
+    else missing++;
   }
-  ctx.commit((doc) => markExported(doc));
-  download(`inventar-backup-${fileStamp()}.json`, toBackup(ctx.doc, images), 'application/json');
-  ctx.toast('Backuppen er gemt. Læg filen et sikkert sted, fx i iCloud eller Google Drev.');
+  const now = Date.now();
+  // The date goes into the file too, but only counts here once the file has been handed over.
+  const text = toBackup({ ...ctx.doc, meta: { ...ctx.doc.meta, lastExportAt: now } }, images, now);
+  if (!await saveFile(`inventar-backup-${fileStamp(now)}.json`, text, 'application/json')) return;
+  ctx.commit((doc) => markExported(doc, now));
+  ctx.toast(missing
+    ? 'Backuppen er taget, men en plantegning kunne ikke læses og er ikke med.'
+    : 'Backuppen er taget. Læg filen et sikkert sted, fx i iCloud eller Google Drev.');
 }
 
 export async function importBackup(ctx, file) {

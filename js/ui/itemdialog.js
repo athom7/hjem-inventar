@@ -1,9 +1,9 @@
 // Edit one item: name, quantity, decision, note and room. Used from the room view and the lists.
 
 import { h } from './dom.js';
-import { openDialog, confirmDialog } from './dialog.js';
+import { openDialog } from './dialog.js';
 import { DECISIONS } from '../model/decisions.js';
-import { findItem, updateItem, removeItem } from '../model/inventory.js';
+import { findItem, updateItem, removeItem, restoreItem } from '../model/inventory.js';
 import { orderedRooms } from '../model/stats.js';
 
 export async function editItem(ctx, itemId) {
@@ -57,7 +57,8 @@ export async function editItem(ctx, itemId) {
   });
 
   if (result === 'delete') {
-    if (await confirmDialog({ title: `Slet »${item.name}«?`, ok: 'Slet', danger: true })) ctx.commit((doc) => removeItem(doc, item.id));
+    const removed = ctx.commit((doc) => removeItem(doc, item.id));
+    ctx.toast(`»${item.name}« er slettet.`, { label: 'Fortryd', onClick: () => ctx.commit((doc) => restoreItem(doc, removed)) });
   } else if (result) {
     ctx.commit((doc) => updateItem(doc, item.id, result));
   }

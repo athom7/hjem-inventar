@@ -47,3 +47,8 @@ test('a list as plain text, ready to paste', () => {
   assert.equal(text, 'Sælg – 6 ting\n\nKøkken\n- 6 × Stole (Hvide; lidt slidte)');
   assert.equal(fileStamp(Date.UTC(2026, 10, 5, 12)), '2026-11-05');
 });
+
+test('the file name uses the local date', () => {
+  assert.equal(fileStamp(new Date(2026, 11, 25, 0, 20).getTime()), '2026-12-25');
+  assert.equal(fileStamp(new Date(2026, 0, 3, 23, 50).getTime()), '2026-01-03');
+});

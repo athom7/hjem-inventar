@@ -50,12 +50,13 @@ export function renderHome(view, ctx) {
     }))));
 
   const counts = filter === 'progress' ? null : filterCounts(doc, filter);
+  const stats = new Map(doc.rooms.map((r) => [r.id, roomStats(doc, r.id)])); // used by the plan, the labels and the cards
   const classesFor = (room) => {
-    if (!counts) return [`room-${roomStats(doc, room.id).state}`];
+    if (!counts) return [`room-${stats.get(room.id).state}`];
     return [`filter-${filter}`, `level-${levelOf(counts.counts.get(room.id), counts.max)}`];
   };
   const labelFor = (room) => {
-    const st = roomStats(doc, room.id);
+    const st = stats.get(room.id);
     if (counts) {
       const n = counts.counts.get(room.id) ?? 0;
       return [h('strong', { text: room.name }), h('span', { text: n ? `${fmt(n)} ${labelOf(filter).toLowerCase()}` : '–' })];
@@ -84,7 +85,7 @@ export function renderHome(view, ctx) {
     } else if (!rooms.some((r) => r.areas.length)) {
       view.append(h('p', { class: 'note' }, 'Ingen rum er markeret på tegningen endnu. ', h('a', { href: `#/plan/${floor.id}`, text: 'Markér rum' }), '.'));
     }
-    view.append(roomCards(ctx, rooms, counts, filter, floor.name));
+    view.append(roomCards(rooms, stats, counts, filter, floor.name));
   } else {
     view.append(h('div', { class: 'plan-tools' },
       fileButton({ label: 'Læg plantegning ind', accept: 'image/*', onFile: (f) => addPlanFromFile(ctx, f) }),
@@ -93,7 +94,7 @@ export function renderHome(view, ctx) {
   }
 
   const loose = doc.rooms.filter((r) => r.floorId === null);
-  if (loose.length) view.append(roomCards(ctx, loose, counts, filter, doc.floors.length ? 'Uden etage' : 'Rum'));
+  if (loose.length) view.append(roomCards(loose, stats, counts, filter, doc.floors.length ? 'Uden etage' : 'Rum'));
 }
 
 function houseSummary(doc) {
@@ -119,12 +120,12 @@ function legendFor(filter) {
   return h('p', { class: 'legend-note' }, `Jo kraftigere farve, jo flere ting at ${filter === 'keep' ? 'tage med' : labelOf(filter).toLowerCase()} i rummet.`);
 }
 
-function roomCards(ctx, rooms, counts, filter, heading) {
+function roomCards(rooms, stats, counts, filter, heading) {
   return h('section', { class: 'cards' },
     h('h2', { class: 'section-title', text: heading }),
     rooms.length
       ? h('ul', { class: 'card-list' }, rooms.map((room) => {
-        const st = roomStats(ctx.doc, room.id);
+        const st = stats.get(room.id);
         const n = counts?.counts.get(room.id) ?? 0;
         return h('li', {}, h('a', {
           class: ['room-card', counts ? [`filter-${filter}`, `level-${levelOf(n, counts.max)}`] : `room-${st.state}`],

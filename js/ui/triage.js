@@ -1,6 +1,6 @@
 // Decide fast: one undecided item at a time, four big buttons, skip and undo. For one room or the whole home.
 
-import { h, fmt } from './dom.js';
+import { h, fmt, plural } from './dom.js';
 import { emptyState } from './widgets.js';
 import { DECIDED_IDS, DECISION_BY_ID } from '../model/decisions.js';
 import { findItem, findRoom, setDecision } from '../model/inventory.js';
@@ -29,7 +29,7 @@ export function renderTriage(view, ctx, { roomId = null }) {
     view.append(emptyState(
       session.ids.length ? 'Færdig!' : 'Intet at beslutte',
       session.ids.length
-        ? `Du har besluttet ${fmt(session.decided)} ${session.decided === 1 ? 'ting' : 'ting'}${session.skipped ? `, og ${fmt(session.skipped)} er sprunget over og står stadig som uafgjort` : ''}.`
+        ? `Du har besluttet ${plural(session.decided, 'post', 'poster')}${session.skipped ? `, og ${fmt(session.skipped)} er sprunget over og står stadig som uafgjort` : ''}.`
         : 'Alle ting har en beslutning. Indtal flere rum, eller se listerne.',
       session.history.length ? h('button', { type: 'button', class: 'btn', text: 'Fortryd sidste', onclick: () => undo(ctx) }) : null,
       session.skipped ? h('button', { type: 'button', class: 'btn', text: 'Tag de oversprungne', onclick: () => { start(ctx, key, roomId); ctx.render(); } }) : null,
@@ -49,9 +49,9 @@ export function renderTriage(view, ctx, { roomId = null }) {
     else ctx.render();
   };
 
-  view.append(
+  view.append(h('div', { class: 'triage' },
     h('p', { class: 'progress-text', text: `${fmt(session.index + 1)} af ${fmt(session.ids.length)}` }),
-    h('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(session.ids.length), 'aria-valuenow': String(session.index) },
+    h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Fremdrift', 'aria-valuemin': '0', 'aria-valuemax': String(session.ids.length), 'aria-valuenow': String(session.index) },
       h('span', { style: { width: `${(session.index / session.ids.length) * 100}%` } })),
     h('article', { class: 'triage-card' },
       h('p', { class: 'muted', text: itemRoom.name }),
@@ -63,7 +63,7 @@ export function renderTriage(view, ctx, { roomId = null }) {
     h('div', { class: 'actions secondary' },
       h('button', { type: 'button', class: 'btn', text: 'Fortryd', disabled: !session.history.length, onclick: () => undo(ctx) }),
       h('button', { type: 'button', class: 'btn', text: 'Spring over', onclick: () => decide(null) })),
-  );
+  ));
 }
 
 function start(ctx, key, roomId) {
